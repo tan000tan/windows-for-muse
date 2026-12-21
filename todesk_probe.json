@@ -1,0 +1,38 @@
+{
+  "timestamp": "2026-12-22T00:04:46+0800",
+  "mode": "baseline",
+  "is_admin": false,
+  "baseline_stopped": {
+    "service_status": "stopped",
+    "channels": {
+      "invoke": {
+        "ok": true,
+        "error": null,
+        "ms": 205.7,
+        "effect_received": true
+      },
+      "click": {
+        "http_status": 200,
+        "api_ok": true,
+        "error": null,
+        "effect_received": true,
+        "ms": 58.0
+      },
+      "type": {
+        "http_status": 200,
+        "api_ok": true,
+        "error": null,
+        "expected_len": 12,
+        "received_len": 12,
+        "exact_match": true,
+        "ms": 214.3
+      }
+    }
+  },
+  "todesk_running": {
+    "status": "blocked_requires_admin",
+    "reason": "current_shell_is_admin=False; ToDesk_Service DACL grants START/STOP only to SYSTEM and Administrators",
+    "channels": null
+  },
+  "final_service_status": "stopped"
+}

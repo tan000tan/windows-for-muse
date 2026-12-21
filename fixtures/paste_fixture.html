@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>WFM-P2b-Paste-Fixture</title>
+  <style>
+    body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; background: #f6f8fa; }
+    .box { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+    #rich { min-height: 70px; border: 1px solid #8c959f; padding: 8px; background: #fff; }
+    #plain { width: 100%; height: 90px; }
+    #meta { font-family: Consolas, monospace; font-size: 13px; color: #0969da; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h3>富文本 / 图片粘贴区 (contenteditable)</h3>
+    <div id="rich" contenteditable="true" aria-label="rich-paste-zone"></div>
+    <div id="meta">last_paste_types: []</div>
+  </div>
+  <div class="box">
+    <h3>纯文本 / 长文本粘贴区 (textarea)</h3>
+    <textarea id="plain" aria-label="plain-paste-zone"></textarea>
+  </div>
+  <script>
+    const rich = document.getElementById("rich");
+    const meta = document.getElementById("meta");
+    rich.addEventListener("paste", (e) => {
+      const types = Array.from(e.clipboardData.types || []);
+      const items = Array.from(e.clipboardData.items || []).map(i => `${i.kind}:${i.type}`);
+      let imgInfo = "";
+      for (const it of (e.clipboardData.items || [])) {
+        if (it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) imgInfo = ` img_size=${f.size}`;
+        }
+      }
+      setTimeout(() => {
+        const html = rich.innerHTML;
+        const summary = `types=${JSON.stringify(types)} items=${JSON.stringify(items)}${imgInfo} has_strong=${/<(b|strong)\b/i.test(html)} html_len=${html.length} has_zh=${html.includes("你好")}`;
+        meta.textContent = summary;
+        document.title = `WFM-P2b-Paste-Fixture | ${summary}`;
+      }, 60);
+    });
+  </script>
+</body>
+</html>

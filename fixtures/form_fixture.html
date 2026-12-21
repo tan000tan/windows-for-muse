@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>P2C_FORM_FIXTURE clicks=0 txt_len=0</title>
+  <style>
+    body {
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      margin: 24px;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 20px;
+      max-width: 760px;
+    }
+    .row {
+      margin: 14px 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    label {
+      width: 150px;
+      font-weight: 600;
+    }
+    input[type="text"], input[type="password"] {
+      width: 340px;
+      padding: 8px 10px;
+      font-size: 15px;
+      border: 1px solid #64748b;
+      border-radius: 4px;
+    }
+    button {
+      padding: 10px 18px;
+      font-size: 15px;
+      border-radius: 4px;
+      border: 1px solid #1e293b;
+      cursor: pointer;
+    }
+    #actionBtn {
+      background: #2563eb;
+      color: #ffffff;
+      border-color: #1d4ed8;
+    }
+    #noopBtn {
+      background: #ffffff;
+      color: #1e293b;
+      border: 1px solid #94a3b8;
+      outline: none !important;
+      box-shadow: none !important;
+    }
+    #noopBtn:focus, #noopBtn:active, #noopBtn:hover {
+      background: #ffffff;
+      color: #1e293b;
+      border: 1px solid #94a3b8;
+      outline: none !important;
+      box-shadow: none !important;
+    }
+    #statusBox {
+      padding: 10px 14px;
+      border-radius: 4px;
+      background: #e2e8f0;
+      font-family: Consolas, monospace;
+      min-width: 240px;
+    }
+    #fakeCanvas {
+      display: block;
+      border: 1px solid #475569;
+      background: #f1f5f9;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>P2c UIA 表单验收夹具</h1>
+
+    <div class="row">
+      <span style="width:150px;font-weight:600;">原生有效按钮</span>
+      <button id="actionBtn" type="button">触发计数 0</button>
+      <div id="statusBox">STATUS:0</div>
+    </div>
+
+    <div class="row">
+      <label for="noopBtn">原生空转按钮</label>
+      <button id="noopBtn" type="button">空转按钮</button>
+      <span id="noopHint">点击不产生任何 DOM 或像素变化</span>
+    </div>
+
+    <div class="row">
+      <label for="textInput">普通输入框</label>
+      <input id="textInput" type="text" placeholder="用于 set_value 验证">
+    </div>
+
+    <div class="row">
+      <label for="pwdInput">密码输入框</label>
+      <input id="pwdInput" type="password" placeholder="必须被 403 硬拒">
+    </div>
+
+    <div class="row">
+      <label for="roInput">只读输入框</label>
+      <input id="roInput" type="text" readonly value="READONLY_FIXED_VALUE">
+    </div>
+
+    <div class="row">
+      <label>自绘 Canvas 按钮</label>
+      <canvas id="fakeCanvas" width="220" height="48" role="button" tabindex="0" aria-label="自绘假按钮"></canvas>
+    </div>
+  </div>
+
+  <script>
+    let clicks = 0;
+    const actionBtn = document.getElementById("actionBtn");
+    const statusBox = document.getElementById("statusBox");
+    const textInput = document.getElementById("textInput");
+    const noopBtn = document.getElementById("noopBtn");
+
+    function updateTitle() {
+      const val = textInput.value || "";
+      document.title = "P2C_FORM_FIXTURE clicks=" + clicks + " txt_len=" + val.length;
+    }
+
+    actionBtn.addEventListener("click", () => {
+      clicks += 1;
+      actionBtn.textContent = "触发计数 " + clicks;
+      statusBox.textContent = "STATUS:" + clicks;
+      statusBox.style.background = (clicks % 2 === 1) ? "#bbf7d0" : "#fed7aa";
+      updateTitle();
+    });
+
+    noopBtn.addEventListener("click", (e) => {
+      // 故意什么都不做，用于验证防空转检测 422 noop_detected
+      e.preventDefault();
+    });
+
+    textInput.addEventListener("input", updateTitle);
+    textInput.addEventListener("change", updateTitle);
+
+    // 绘制无效果自绘 Canvas 按钮
+    const cv = document.getElementById("fakeCanvas");
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "15px sans-serif";
+    ctx.fillText("自绘 Canvas（无原生响应）", 12, 30);
+    cv.addEventListener("click", () => {
+      // 故意无视觉与状态变化
+    });
+
+    updateTitle();
+  </script>
+</body>
+</html>

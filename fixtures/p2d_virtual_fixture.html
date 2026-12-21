@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>P2D_VLIST clicks=0 last_row=-1 modal=0</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      overflow-y: scroll;
+    }
+    /* 顶部静态锚点栏（固定不随列表滚动变化） */
+    #staticHeader {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 84px;
+      background: #1e293b;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      z-index: 10;
+      border-bottom: 4px solid #38bdf8;
+    }
+    #headerTitle {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+    #headerActions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .hdrBtn {
+      background: #0ea5e9;
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    #content {
+      margin-top: 96px;
+      padding: 12px 24px 36px;
+      max-width: 820px;
+    }
+    .card {
+      background: #ffffff;
+      border: 2px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 112px;
+    }
+    .card.alt {
+      background: #e0f2fe;
+      border-color: #38bdf8;
+    }
+    .card.alt2 {
+      background: #fef3c7;
+      border-color: #f59e0b;
+    }
+    .cardBtn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 10px 18px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    #counterBadge {
+      background: #0f766e;
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+      font-size: 14px;
+    }
+    #bottomMark {
+      text-align: center;
+      padding: 20px;
+      font-weight: 700;
+      color: #475569;
+      background: #e2e8f0;
+      border-radius: 8px;
+    }
+    /* 自绘 HTML 模态遮罩（无独立 HWND，用于验证 anchor_drift） */
+    #fakeModalBackdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(220, 38, 38, 0.88);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+    }
+    #fakeModalBackdrop.open {
+      display: flex;
+    }
+    #fakeModalBox {
+      background: #fff;
+      color: #0f172a;
+      padding: 28px 36px;
+      border-radius: 12px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body>
+  <header id="staticHeader">
+    <div id="headerTitle">P2D 静态锚点顶栏 · 虚拟列表与分页测试</div>
+    <div id="headerActions">
+      <span id="counterBadge">CLICK:0</span>
+      <button id="hdrPingBtn" class="hdrBtn" type="button">锚点计数</button>
+      <button id="openFakeModalBtn" class="hdrBtn" type="button">开自绘遮罩</button>
+    </div>
+  </header>
+
+  <main id="content">
+    <div id="list"></div>
+    <div id="bottomMark">—— 已到达列表底部 ——</div>
+  </main>
+
+  <div id="fakeModalBackdrop">
+    <div id="fakeModalBox">
+      <h2>自绘 HTML 模态遮罩</h2>
+      <p>无独立 Win32 HWND，覆盖顶部静态锚点区域</p>
+      <button id="closeFakeModalBtn" class="hdrBtn" type="button">关闭遮罩</button>
+    </div>
+  </div>
+
+  <script>
+    let clicks = 0;
+    let lastRow = -1;
+    let modalOpen = 0;
+    const listEl = document.getElementById("list");
+    const badge = document.getElementById("counterBadge");
+    const backdrop = document.getElementById("fakeModalBackdrop");
+
+    function updateTitle() {
+      document.title = `P2D_VLIST clicks=${clicks} last_row=${lastRow} modal=${modalOpen}`;
+    }
+
+    for (let i = 0; i < 40; i++) {
+      const card = document.createElement("div");
+      card.className = "card" + (i % 3 === 1 ? " alt" : (i % 3 === 2 ? " alt2" : ""));
+      const info = document.createElement("div");
+      info.innerHTML = `<div style="font-size:18px;font-weight:700;">媒体卡片 #${i} · 动态流占位</div><div style="font-size:13px;color:#334155;">行索引 ${i} / 40（虚拟滚动与锚点校验）</div>`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cardBtn";
+      btn.textContent = `选择行 ${i}`;
+      btn.addEventListener("click", () => {
+        clicks += 1;
+        lastRow = i;
+        badge.textContent = `CLICK:${clicks}`;
+        updateTitle();
+      });
+      card.appendChild(info);
+      card.appendChild(btn);
+      listEl.appendChild(card);
+    }
+
+    document.getElementById("hdrPingBtn").addEventListener("click", () => {
+      clicks += 1;
+      badge.textContent = `CLICK:${clicks}`;
+      updateTitle();
+    });
+
+    document.getElementById("openFakeModalBtn").addEventListener("click", () => {
+      modalOpen = 1;
+      backdrop.classList.add("open");
+      updateTitle();
+    });
+
+    document.getElementById("closeFakeModalBtn").addEventListener("click", () => {
+      modalOpen = 0;
+      backdrop.classList.remove("open");
+      updateTitle();
+    });
+
+    updateTitle();
+  </script>
+</body>
+</html>

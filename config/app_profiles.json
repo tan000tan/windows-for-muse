@@ -1,0 +1,206 @@
+{
+  "schema_version": "1.0",
+  "version": "1.0.0",
+  "updated_at": "2026-12-22",
+  "readonly": true,
+  "global_redlines": [
+    "zero_process_injection",
+    "zero_target_memory_rw",
+    "zero_privilege_escalation",
+    "zero_registry_route_firewall_mutation",
+    "zero_qt_or_electron_flag_tampering",
+    "fatal_five_halt_only"
+  ],
+  "profiles": {
+    "wechat": {
+      "label": "微信 4.x",
+      "uia_expectation": "partial_or_fragile",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "GET /shot?grid=1",
+        "GET /shot?marks=1",
+        "GET /crop",
+        "POST /clipboard/formats",
+        "POST /paste",
+        "confirm_token_before_send"
+      ],
+      "safety_notes": [
+        "仅限已登录态的文件传输助手测试且止步发送前",
+        "未登录标 skipped_app_not_logged_in 并以 Antigravity Electron + Edge 替代"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "no_auto_send_without_user_confirm",
+        "fatal_five_halt_only"
+      ]
+    },
+    "epic": {
+      "label": "Epic Games Launcher",
+      "uia_expectation": "often_empty",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "GET /shot?grid=1",
+        "GET /crop",
+        "POST /click",
+        "fatal_five_halt_on_login_captcha_payment"
+      ],
+      "safety_notes": [
+        "遇登录/验证码/支付立即按 FATAL_HALT_SPEC.md 停机交人工",
+        "未运行或未登录标 skipped_epic_not_logged_in 并以 Antigravity Electron 空树降级替代"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "no_captcha_or_payment_automation",
+        "fatal_five_halt_only"
+      ]
+    },
+    "solidworks": {
+      "label": "SolidWorks / CAD 工程视口",
+      "uia_expectation": "canvas_empty",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "GET /shot?grid=1",
+        "GET /crop",
+        "POST /click",
+        "POST /drag",
+        "POST /hover"
+      ],
+      "safety_notes": [
+        "未确认安装标 skipped_app_not_installed",
+        "替代验证为 Edge 本地 HTML5 canvas 工程视口 crop+click+drag+hover"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "fatal_five_halt_only"
+      ]
+    },
+    "office": {
+      "label": "Microsoft Office / 文档编辑",
+      "uia_expectation": "mixed",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "POST /clipboard/formats",
+        "POST /paste",
+        "POST /key",
+        "GET /shot?grid=1",
+        "GET /crop"
+      ],
+      "safety_notes": [
+        "富文本/长文本优先 CF_HTML + 纯文本剪贴板保全粘贴",
+        "不静默降级全量 /type"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "fatal_five_halt_only"
+      ]
+    },
+    "browser": {
+      "label": "Microsoft Edge / 浏览器",
+      "uia_expectation": "ready_for_native_dom_empty_for_canvas",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "GET /elements",
+        "POST /uia/invoke",
+        "POST /uia/set_value",
+        "GET /shot?marks=1",
+        "POST /click_mark",
+        "GET /shot?grid=1",
+        "GET /crop"
+      ],
+      "safety_notes": [
+        "密码框硬拒 403 password_field_blocked 且禁降级粘贴",
+        "自绘 canvas 空转返 422 noop_detected 后立即降级 grid+crop"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "no_password_field_fallback",
+        "fatal_five_halt_only"
+      ]
+    },
+    "netcourse": {
+      "label": "网课客户端",
+      "uia_expectation": "mixed_or_empty",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "POST /activate_window",
+        "POST /key",
+        "GET /shot?grid=1",
+        "GET /crop",
+        "POST /click"
+      ],
+      "safety_notes": [
+        "切焦必停（foreground_lost），仅使用非拼音控制键或显式点击",
+        "严禁代答测验或绕过防挂机核验"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "no_captcha_or_exam_automation",
+        "fatal_five_halt_only"
+      ]
+    },
+    "qq": {
+      "label": "QQ 桌面客户端",
+      "uia_expectation": "partial_or_empty",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "GET /shot?grid=1",
+        "GET /crop",
+        "POST /clipboard/formats",
+        "POST /paste",
+        "confirm_token_before_send"
+      ],
+      "safety_notes": [
+        "未确认安装标 skipped_app_not_installed",
+        "替代验证为 Edge 本地聊天夹具 + Antigravity Electron 窗口激活 + paste + crop"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "no_auto_send_without_user_confirm",
+        "fatal_five_halt_only"
+      ]
+    },
+    "douyin": {
+      "label": "抖音桌面/网页端",
+      "uia_expectation": "dynamic_media_often_empty",
+      "fallback_chain": [
+        "POST /uia/probe",
+        "POST /scroll",
+        "GET /shot?grid=1",
+        "GET /crop",
+        "POST /click"
+      ],
+      "safety_notes": [
+        "未确认安装/登录标 skipped_app_not_installed",
+        "动态流使用局部锚点 verify 防跳页，触底返 422 verify_failed"
+      ],
+      "forbidden": [
+        "zero_process_injection",
+        "zero_target_memory_rw",
+        "zero_privilege_escalation",
+        "zero_qt_or_electron_flag_tampering",
+        "fatal_five_halt_only"
+      ]
+    }
+  }
+}

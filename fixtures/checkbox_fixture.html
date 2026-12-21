@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>WFM-P0b-Checkbox-Fixture</title>
+  <style>
+    body {
+      font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+      margin: 24px 36px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    .card {
+      max-width: 720px;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 20px 24px;
+    }
+    h1 { font-size: 18px; margin: 0 0 8px 0; }
+    .hint { font-size: 13px; color: #57606a; margin-bottom: 14px; }
+    .list { list-style: none; padding: 0; margin: 0; }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border-bottom: 1px solid #eaeef2;
+    }
+    .row:last-child { border-bottom: none; }
+    .row input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+    .row label { font-size: 14px; cursor: pointer; flex: 1; }
+    .actions {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    button {
+      padding: 7px 16px;
+      border-radius: 6px;
+      border: 1px solid #1f883d;
+      background: #1f883d;
+      color: #ffffff;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    #reset-btn {
+      background: #f6f8fa;
+      color: #1f2328;
+      border-color: #d0d7de;
+    }
+    #result {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      background: #f0f6fc;
+      border: 1px solid #c8e1ff;
+      font-size: 13px;
+      min-height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>WFM-P0b 置顶仓库选择夹具</h1>
+    <div class="hint">本地固定夹具：请使用 /elements 一次勾选指定 6 项并点击「保存置顶」。</div>
+    <ul class="list" id="repo-list">
+      <li class="row"><input type="checkbox" id="cb-1" name="repo" value="repo-alpha"><label for="cb-1">repo-alpha</label></li>
+      <li class="row"><input type="checkbox" id="cb-2" name="repo" value="dsh-solidworks"><label for="cb-2">dsh-solidworks</label></li>
+      <li class="row"><input type="checkbox" id="cb-3" name="repo" value="repo-gamma"><label for="cb-3">repo-gamma</label></li>
+      <li class="row"><input type="checkbox" id="cb-4" name="repo" value="windows-for-muse"><label for="cb-4">windows-for-muse</label></li>
+      <li class="row"><input type="checkbox" id="cb-5" name="repo" value="repo-epsilon"><label for="cb-5">repo-epsilon</label></li>
+      <li class="row"><input type="checkbox" id="cb-6" name="repo" value="amap-for-muse"><label for="cb-6">amap-for-muse</label></li>
+      <li class="row"><input type="checkbox" id="cb-7" name="repo" value="wechat-for-muse"><label for="cb-7">wechat-for-muse</label></li>
+      <li class="row"><input type="checkbox" id="cb-8" name="repo" value="qq-for-muse"><label for="cb-8">qq-for-muse</label></li>
+      <li class="row"><input type="checkbox" id="cb-9" name="repo" value="repo-iota"><label for="cb-9">repo-iota</label></li>
+      <li class="row"><input type="checkbox" id="cb-10" name="repo" value="cad-toolkit"><label for="cb-10">cad-toolkit</label></li>
+    </ul>
+    <div class="actions">
+      <button type="button" id="save-btn">保存置顶</button>
+      <button type="button" id="reset-btn">重置</button>
+    </div>
+    <div id="result" aria-live="polite">状态：尚未保存</div>
+  </div>
+  <script>
+    document.getElementById("save-btn").addEventListener("click", function () {
+      const checked = Array.from(document.querySelectorAll('input[name="repo"]:checked')).map(el => el.value);
+      document.getElementById("result").textContent = "已保存(" + checked.length + ")：" + checked.join(", ");
+    });
+    document.getElementById("reset-btn").addEventListener("click", function () {
+      document.querySelectorAll('input[name="repo"]').forEach(el => { el.checked = false; });
+      document.getElementById("result").textContent = "状态：已重置";
+    });
+  </script>
+</body>
+</html>

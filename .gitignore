@@ -1,3 +1,11 @@
 __pycache__/
 *.pyc
+*.pyo
 .env
+.venv/
+token.txt
+transfer/
+backups/
+_backup-*/
+agent.log
+*.log

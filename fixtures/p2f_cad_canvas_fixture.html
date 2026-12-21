@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>P2F_CAD_VIEW clicks=0 drags=0 hovers=0</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background: #0f172a; color: #f8fafc; }
+    #viewport { display: block; border: 2px solid #38bdf8; border-radius: 6px; background: #1e293b; cursor: crosshair; }
+    #hud { margin-top: 10px; font-family: Consolas, monospace; font-size: 14px; color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <h2 style="margin:0 0 10px;font-size:17px;">P2f CAD 工程视口替代夹具（SolidWorks 零注入替代）</h2>
+  <canvas id="viewport" width="760" height="440"></canvas>
+  <div id="hud">READY · clicks=0 drags=0 hovers=0</div>
+  <script>
+    const cv = document.getElementById("viewport");
+    const ctx = cv.getContext("2d");
+    const hud = document.getElementById("hud");
+    let clicks = 0, drags = 0, hovers = 0;
+    let cx = 380, cy = 220, down = false, hoverOn = false, moved = false;
+
+    function draw() {
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= cv.width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke(); }
+      for (let y = 0; y <= cv.height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke(); }
+      ctx.fillStyle = hoverOn ? "#f59e0b" : "#38bdf8";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.fillRect(cx - 50, cy - 35, 100, 70);
+      ctx.strokeRect(cx - 50, cy - 35, 100, 70);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 14px Consolas, monospace";
+      ctx.fillText("PART-A", cx - 26, cy + 5);
+      if (hoverOn) {
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(cx + 60, cy - 30, 140, 32);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText("HOVER INFO OK", cx + 68, cy - 9);
+      }
+      document.title = `P2F_CAD_VIEW clicks=${clicks} drags=${drags} hovers=${hovers}`;
+      hud.textContent = `cx=${Math.round(cx)} cy=${Math.round(cy)} clicks=${clicks} drags=${drags} hovers=${hovers}`;
+    }
+
+    cv.addEventListener("mousedown", () => { down = true; moved = false; });
+    cv.addEventListener("mousemove", (e) => {
+      const r = cv.getBoundingClientRect();
+      const px = e.clientX - r.left, py = e.clientY - r.top;
+      if (down) {
+        cx = Math.max(60, Math.min(cv.width - 60, px));
+        cy = Math.max(50, Math.min(cv.height - 50, py));
+        moved = true;
+        draw();
+      } else {
+        const inside = Math.abs(px - cx) <= 55 && Math.abs(py - cy) <= 40;
+        if (inside && !hoverOn) { hoverOn = true; hovers += 1; draw(); }
+        else if (!inside && hoverOn) { hoverOn = false; draw(); }
+      }
+    });
+    window.addEventListener("mouseup", () => {
+      if (down && moved) { drags += 1; }
+      down = false;
+      draw();
+    });
+    cv.addEventListener("click", () => { if (!moved) { clicks += 1; draw(); } });
+    draw();
+  </script>
+</body>
+</html>

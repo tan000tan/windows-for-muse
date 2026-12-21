@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>P2F_CHAT count=0 len=0</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background: #f1f5f9; color: #0f172a; }
+    .box { max-width: 680px; background: #fff; border: 2px solid #cbd5e1; border-radius: 10px; padding: 16px; }
+    #log { height: 180px; overflow-y: auto; border: 1px solid #cbd5e1; padding: 10px; border-radius: 6px; background: #f8fafc; margin-bottom: 12px; }
+    .msg { background: #dbeafe; padding: 6px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 14px; }
+    #inputRow { display: flex; gap: 10px; }
+    #chatInput { flex: 1; padding: 8px 10px; font-size: 14px; border: 1px solid #64748b; border-radius: 6px; }
+    #sendBtn { background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2 style="margin:0 0 10px;font-size:17px;">P2f 本地聊天夹具（QQ 零外链替代）</h2>
+    <div id="log"></div>
+    <div id="inputRow">
+      <input id="chatInput" type="text" placeholder="粘贴或输入草稿（不外发）">
+      <button id="sendBtn" type="button">本地记录</button>
+    </div>
+  </div>
+  <script>
+    let count = 0;
+    const inp = document.getElementById("chatInput");
+    const logEl = document.getElementById("log");
+    function updateTitle() {
+      document.title = `P2F_CHAT count=${count} len=${(inp.value || "").length}`;
+    }
+    inp.addEventListener("input", updateTitle);
+    document.getElementById("sendBtn").addEventListener("click", () => {
+      if (!inp.value) return;
+      count += 1;
+      const div = document.createElement("div");
+      div.className = "msg";
+      div.textContent = `#${count} ` + inp.value;
+      logEl.appendChild(div);
+      inp.value = "";
+      updateTitle();
+    });
+    updateTitle();
+  </script>
+</body>
+</html>

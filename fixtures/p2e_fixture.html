@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>P2E_FIXTURE slider=10 drops=0 hovers=0 vid_hovers=0 ctx=0</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 24px;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      max-width: 1020px;
+    }
+    .card {
+      background: #ffffff;
+      border: 2px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    h2 { margin: 0 0 10px; font-size: 16px; }
+    #slider {
+      width: 100%;
+      height: 36px;
+      cursor: pointer;
+    }
+    #dragRow {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+      margin-top: 10px;
+    }
+    #dragSrc, #dropZone {
+      width: 140px;
+      height: 60px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      user-select: none;
+    }
+    #dragSrc {
+      background: #2563eb;
+      color: #fff;
+      cursor: grab;
+    }
+    #dropZone {
+      background: #e2e8f0;
+      border: 2px dashed #475569;
+      color: #1e293b;
+    }
+    #dropZone.active {
+      background: #bbf7d0;
+      border-color: #15803d;
+    }
+    .hoverBox {
+      position: relative;
+      height: 54px;
+      background: #0ea5e9;
+      color: #fff;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      cursor: default;
+    }
+    #tooltipPopup {
+      display: none;
+      margin-top: 8px;
+      height: 52px;
+      background: #facc15;
+      color: #0f172a;
+      border: 3px solid #ca8a04;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      align-items: center;
+      justify-content: center;
+    }
+    #tooltipPopup.show { display: flex; }
+    #vid {
+      width: 100%;
+      height: 150px;
+      background: #020617;
+      display: block;
+      border-radius: 6px;
+    }
+    #vidProgressBar {
+      position: relative;
+      height: 28px;
+      background: #334155;
+      border-radius: 8px;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    #vidFill {
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 45%;
+      background: #22c55e;
+      border-radius: 8px;
+    }
+    #seekTooltip {
+      display: none;
+      margin-top: 8px;
+      height: 44px;
+      background: #f97316;
+      color: #ffffff;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      align-items: center;
+      justify-content: center;
+    }
+    #seekTooltip.show { display: flex; }
+    #ctxArea {
+      height: 76px;
+      background: #ede9fe;
+      border: 2px solid #7c3aed;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+    }
+    #ctxBlocked {
+      margin-top: 8px;
+      height: 52px;
+      background: #fee2e2;
+      border: 2px solid #dc2626;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+    #hiddenCv { display: none; }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <div class="card">
+      <h2>1. 滑块与拖拽区</h2>
+      <input id="slider" type="range" min="0" max="100" value="10" aria-label="P2E滑块">
+      <div id="sliderVal" style="font-family:Consolas,monospace;font-size:14px;">SLIDER: 10</div>
+      <div id="dragRow">
+        <div id="dragSrc" draggable="true">拖拽块</div>
+        <div id="dropZone">放置槽</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Tooltip 悬停区（零点击）</h2>
+      <div id="hoverTarget" class="hoverBox">将鼠标悬停在此处</div>
+      <div id="tooltipPopup">TOOLTIP 已显示 · 悬停命中</div>
+    </div>
+
+    <div class="card">
+      <h2>3. HTML5 Video 进度条悬停</h2>
+      <video id="vid" autoplay muted playsinline></video>
+      <div id="vidProgressBar"><div id="vidFill"></div></div>
+      <div id="seekTooltip">预览时间 01:23 · 进度条悬停命中</div>
+    </div>
+
+    <div class="card">
+      <h2>4. 右键菜单测试区</h2>
+      <div id="ctxArea">在此处右键弹出原生菜单</div>
+      <div id="ctxBlocked">右键已被 preventDefault 拦截（测 422）</div>
+    </div>
+  </div>
+  <canvas id="hiddenCv" width="480" height="150"></canvas>
+
+  <script>
+    let sliderVal = 10;
+    let drops = 0;
+    let hovers = 0;
+    let vidHovers = 0;
+    let ctxCount = 0;
+
+    function updateTitle() {
+      document.title = `P2E_FIXTURE slider=${sliderVal} drops=${drops} hovers=${hovers} vid_hovers=${vidHovers} ctx=${ctxCount}`;
+    }
+
+    const slider = document.getElementById("slider");
+    const sliderLabel = document.getElementById("sliderVal");
+    slider.addEventListener("input", () => {
+      sliderVal = Number(slider.value);
+      sliderLabel.textContent = "SLIDER: " + sliderVal;
+      updateTitle();
+    });
+
+    const dragSrc = document.getElementById("dragSrc");
+    const dropZone = document.getElementById("dropZone");
+    dragSrc.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/plain", "p2e_block");
+    });
+    dropZone.addEventListener("dragover", (e) => e.preventDefault());
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      drops += 1;
+      dropZone.classList.add("active");
+      dropZone.textContent = "已放入 #" + drops;
+      updateTitle();
+    });
+
+    const hoverTarget = document.getElementById("hoverTarget");
+    const tooltipPopup = document.getElementById("tooltipPopup");
+    hoverTarget.addEventListener("mouseenter", () => {
+      hovers += 1;
+      tooltipPopup.classList.add("show");
+      updateTitle();
+    });
+    hoverTarget.addEventListener("mouseleave", () => {
+      tooltipPopup.classList.remove("show");
+    });
+
+    const vidBar = document.getElementById("vidProgressBar");
+    const seekTip = document.getElementById("seekTooltip");
+    vidBar.addEventListener("mouseenter", (e) => {
+      vidHovers += 1;
+      const pct = Math.max(0, Math.min(100, Math.round((e.offsetX / Math.max(1, vidBar.clientWidth)) * 100)));
+      seekTip.textContent = `预览位置 ${pct}% · 进度条悬停 #${vidHovers}`;
+      seekTip.classList.add("show");
+      updateTitle();
+    });
+    vidBar.addEventListener("mousemove", (e) => {
+      const pct = Math.max(0, Math.min(100, Math.round((e.offsetX / Math.max(1, vidBar.clientWidth)) * 100)));
+      seekTip.textContent = `预览位置 ${pct}% · 进度条悬停 #${vidHovers}`;
+    });
+    vidBar.addEventListener("mouseleave", () => {
+      seekTip.classList.remove("show");
+    });
+
+    document.getElementById("ctxArea").addEventListener("contextmenu", () => {
+      ctxCount += 1;
+      updateTitle();
+    });
+    document.getElementById("ctxBlocked").addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+    });
+
+    const cv = document.getElementById("hiddenCv");
+    const ctx = cv.getContext("2d");
+    const vid = document.getElementById("vid");
+    let frame = 0;
+    function tick() {
+      frame += 1;
+      ctx.fillStyle = "#0b1120";
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = `hsl(${(frame * 4) % 360}, 85%, 55%)`;
+      ctx.fillRect((frame * 5) % (cv.width - 60), 25, 60, 100);
+      requestAnimationFrame(tick);
+    }
+    tick();
+    if (cv.captureStream) {
+      vid.srcObject = cv.captureStream(15);
+      vid.play().catch(() => {});
+    }
+
+    updateTitle();
+  </script>
+</body>
+</html>

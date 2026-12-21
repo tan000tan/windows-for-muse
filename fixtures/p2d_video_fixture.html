@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>P2D_VIDEO muted=true progress=0</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .player {
+      max-width: 760px;
+      border: 2px solid #334155;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #020617;
+    }
+    #vid {
+      display: block;
+      width: 760px;
+      height: 360px;
+      background: #000;
+    }
+    /* 底部静态控制栏（避开上方视频动态区，用作稳定 anchor_region） */
+    #staticBar {
+      height: 92px;
+      background: #1e293b;
+      border-top: 3px solid #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+    }
+    #barLabel {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    #progressTrack {
+      width: 460px;
+      height: 18px;
+      background: #334155;
+      border-radius: 9px;
+      margin-top: 16px;
+      position: relative;
+      cursor: pointer;
+    }
+    #progressFill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 10%;
+      background: #22c55e;
+      border-radius: 9px;
+    }
+    .ctrlBtn {
+      padding: 8px 16px;
+      border-radius: 6px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    #hiddenCanvas { display: none; }
+  </style>
+</head>
+<body>
+  <div class="player">
+    <video id="vid" autoplay muted playsinline></video>
+    <div id="staticBar">
+      <div>
+        <div id="barLabel">静态播放器控制栏 · 锚点参照区（无动态文本）</div>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button id="seekBtn" class="ctrlBtn" type="button">跳转进度</button>
+        <button id="muteBtn" class="ctrlBtn" type="button">静音切换</button>
+      </div>
+    </div>
+  </div>
+  <div id="progressTrack">
+    <div id="progressFill"></div>
+  </div>
+  <canvas id="hiddenCanvas" width="640" height="360"></canvas>
+
+  <script>
+    const cv = document.getElementById("hiddenCanvas");
+    const ctx = cv.getContext("2d");
+    const vid = document.getElementById("vid");
+    const fill = document.getElementById("progressFill");
+    let frame = 0;
+    let progress = 10;
+    let muted = true;
+
+    function updateTitle() {
+      document.title = `P2D_VIDEO muted=${muted} progress=${progress}`;
+    }
+
+    // 连续绘制高对比动态画面驱动真实 HTML5 <video>（零外链）
+    function renderFrame() {
+      frame += 1;
+      const w = cv.width, h = cv.height;
+      ctx.fillStyle = "#0b1120";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 6; i++) {
+        const x = (frame * (4 + i) + i * 110) % w;
+        ctx.fillStyle = `hsl(${(frame * 3 + i * 60) % 360}, 85%, 55%)`;
+        ctx.fillRect(x, i * 60 + 6, 90, 48);
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 28px monospace";
+      ctx.fillText("VIDEO FRAME " + frame, 24, 190);
+      requestAnimationFrame(renderFrame);
+    }
+    renderFrame();
+    if (cv.captureStream) {
+      vid.srcObject = cv.captureStream(20);
+      vid.play().catch(() => {});
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      vid.muted = muted;
+      updateTitle();
+    }
+    function jumpProgress() {
+      progress = (progress + 20) % 100;
+      if (progress === 0) progress = 10;
+      fill.style.width = progress + "%";
+      fill.style.background = (progress % 40 === 10) ? "#22c55e" : "#f59e0b";
+      updateTitle();
+    }
+
+    document.getElementById("muteBtn").addEventListener("click", toggleMute);
+    document.getElementById("seekBtn").addEventListener("click", jumpProgress);
+    document.getElementById("progressTrack").addEventListener("click", jumpProgress);
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "m" || e.key === "M") {
+        toggleMute();
+      } else if (e.key === "ArrowRight") {
+        jumpProgress();
+      }
+    });
+    updateTitle();
+  </script>
+</body>
+</html>
