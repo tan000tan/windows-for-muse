@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>windows-for-muse M2 虚拟列表夹具</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: "Segoe UI", sans-serif;
+      background: #f5f6f8;
+      color: #1f2937;
+    }
+    .header-anchor {
+      height: 48px;
+      padding: 10px 14px;
+      background: #1e293b;
+      color: #f8fafc;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #viewport {
+      position: relative;
+      height: 320px;
+      overflow-y: auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+    }
+    #spacer {
+      position: relative;
+      width: 100%;
+    }
+    #pool {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+    }
+    .row {
+      height: 40px;
+      padding: 0 12px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+    }
+    .row button {
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="header-anchor" id="static-anchor">
+    <span>M2 虚拟列表测试夹具（固定锚点栏）</span>
+    <span id="status-text">已点击: 无</span>
+  </div>
+
+  <div id="viewport" tabindex="0" aria-label="虚拟列表容器">
+    <div id="spacer">
+      <div id="pool"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const TOTAL_ITEMS = 500;
+      const ROW_HEIGHT = 40;
+      const POOL_SIZE = 10; // 仅复用 10 个 DOM 节点模拟虚拟 DOM
+
+      const viewport = document.getElementById("viewport");
+      const spacer = document.getElementById("spacer");
+      const pool = document.getElementById("pool");
+      const statusText = document.getElementById("status-text");
+
+      spacer.style.height = TOTAL_ITEMS * ROW_HEIGHT + "px";
+
+      const nodes = [];
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.dataset.poolSlot = String(i);
+
+        const label = document.createElement("span");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.addEventListener("click", function () {
+          statusText.textContent = "已点击: 行 #" + row.dataset.itemIndex;
+        });
+
+        row.appendChild(label);
+        row.appendChild(btn);
+        pool.appendChild(row);
+        nodes.push({ row, label, btn });
+      }
+
+      function render() {
+        const scrollTop = viewport.scrollTop;
+        const startIdx = Math.max(0, Math.min(TOTAL_ITEMS - POOL_SIZE, Math.floor(scrollTop / ROW_HEIGHT)));
+        pool.style.transform = "translateY(" + startIdx * ROW_HEIGHT + "px)";
+
+        for (let i = 0; i < POOL_SIZE; i++) {
+          const idx = startIdx + i;
+          const slot = nodes[i];
+          slot.row.dataset.itemIndex = String(idx);
+          slot.label.textContent = "虚拟记录 #" + idx + " — 消息内容摘要 " + (idx * 17 % 97);
+          slot.btn.textContent = "操作 #" + idx;
+          slot.btn.setAttribute("aria-label", "操作 #" + idx);
+        }
+      }
+
+      viewport.addEventListener("scroll", render, { passive: true });
+      render();
+    })();
+  </script>
+</body>
+</html>

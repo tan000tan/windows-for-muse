@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.13.0 (M1–M5 稳定性、安全与实测加固)
+
+- 扩展 `agent.py`（M1–M2）：
+  - **分路由限流隔离（#3）**：`RATE_LIMIT_EXEMPT_PATHS = {"/health"}` 豁免探活；`RATE_LIMIT_HEAVY_PATHS = {"/file", "/batch", "/elements"}` 独立桶 `30 次/分`；常规路由 `120 次/分`；超限统一返回 `429 rate_limited` 附 `retry_after_ms`。
+  - **快捷键三档分级拦截（#4）**：`_classify_and_validate_keys()` 覆盖 `POST /key` 与 `POST /batch` 内 `key` 动作；高危组合键（`win+r`/`win+l`/`win+x`/`ctrl+alt+del`/`ctrl+esc`/`ctrl+shift+esc`）硬拦截（`403 blocked_key_combo` / `403 batch_dangerous_action_forbidden`）；`alt+f4` 在 `/key` 强制两阶段 `confirm_required` 确认（`/batch` 禁用）；非法键名一律 `400 bad_params`。
+  - **重启自恢复告警（#8）**：`init_runtime_state()` 与 `mark_clean_shutdown()`（`atexit`）维护 `runtime_state.json`（仅含 `boot_id`/`started_at`/`pid`/`clean_shutdown`/`ended_at`，零敏感内容）；`GET /health` 增量返回 `boot_id`、`started_at`、`unclean_restart`、`ephemeral_state_reset`。
+  - **虚拟列表滚动锚点与引用失效（#9）**：`UiaSnapshotStore` 按窗口维护 `scroll_epoch`，`GET /elements` 与 `element_ref` 附带 `scroll_epoch`，跨滚动复用旧引用拒为 `409 stale_element_ref`；`POST /scroll` 与 `/batch` 滚动步支持 `anchor_region`、`anchor_threshold`、`max_drift_threshold` 局部帧校验（`422 verify_failed` / `422 anchor_drift` / `409 foreground_lost`）。
+- 新增测试、夹具、验证脚本与评估报告（M1–M5）：
+  - 新增 `test_m1.py`（11 项）、`test_m2.py`（7 项）及零外链夹具 `tests/fixtures/virtual_list.html`。
+  - 新增验证脚本 `scripts/verify_m3_clipboard.py`、`scripts/verify_m3_dpi.py`、`scripts/verify_m3_todesk_step.py`、`scripts/probe_m4_app.py`。
+  - 新增 `PROJECT_STATE.md`、`docs/verify-m3-report.md`、`docs/verify-m4-apps.md`、`docs/visual-grounding-eval.md`、`docs/final-audit-9items.md`（独立终审结论：附条件通过）。
+- **验证层级与客观边界**：
+  - **单元测试（18/18 PASS）**：`py_compile` 通过；`unittest test_m1 test_m2 -v` 18 项全绿（覆盖 #3 限流、#4 快捷键 mock 按键、#8 重启状态、#9 滚动锚点与 `409 stale_element_ref`）。
+  - **活进程真机已测项**：`#5` 剪贴板恢复 `PASS`（阶段 A 短/长文本与外部改写保护、阶段 B 内存 PNG 与 `CF_HDROP` 两阶段确认及最终无损恢复）；`#2` 微信桌面版 4.x / Epic Games 启动器 / SolidWorks 2026 SP4.1 登录态纯只读实测 `PASS`（零写操作、零键鼠注入、零截图落盘）；`#8` M3 进程中断重拉线上 `/health` 触发 `unclean_restart: true` `PASS`；`#9` Edge `virtual_list.html` 顺带核对 `PASS`。
+  - **部分通过 / 条件跳过项**：`#1` ToDesk 共存实测为 **`PARTIAL`**（已测 `ToDesk_Service` 启停与本机运行态 `click`/`type` 放行，未区分“仅服务运行”与“远控连接中”，`409 clipboard_busy` 未单独复现，`invoke` 单字符变动报 `422 noop_detected`）；`#6` 双屏 DPI 真机实测 **`SKIPPED (skipped_single_display)`**（当前单屏 `2560x1600 @ 1.25x`，单屏校准 `0.0 px` 与多屏异 DPI 纯数学换算 `<= 0.003 px` `PASS`）。
+  - **离线评估（#7 PASS）**：维持方案 A（`UIA + grid + crop + 局部 verify.diff`，常驻 `~67 MB`），暂缓 RapidOCR，否决本地 UI-TARS-7B/OmniParser。
+  - **4 项已知边界**：(1) `POST /clipboard` 定时恢复放弃覆盖时未写 `clipboard_overwritten` 日志（`POST /paste` 已有显式 `409`）；(2) ToDesk 运行态伴随 `409 clipboard_busy` 且“远控连接中”未测；(3) `region_diff` 默认 `0.005` 阈值对紧凑单字符变化（`0.000229`）判 `422 noop_detected`；(4) 微信 `probe` 需显式传 `hwnd`，窗口中心 `crop` 可能落于聊天空白区。
+
 ## v2.12.0 (P2f — P2 全期完成)
 
 - 新增只读版本化配置 `config/app_profiles.json`（覆盖 `wechat`/`epic`/`solidworks`/`office`/`browser`/`netcourse`/`qq`/`douyin` 8 类应用推荐降级链与强制红线，无远程写接口）。

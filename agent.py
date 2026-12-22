@@ -96,7 +96,11 @@ MIN_CROP_SCALE = 0.5
 MAX_CROP_SCALE = 4.0
 MAX_TYPE_LEN = 500
 MAX_TITLE_QUERY_LEN = 200
-RATE_LIMIT_PER_MIN = 120  # 单个来源 IP 每分钟请求上限
+RATE_LIMIT_WINDOW_S = 60.0
+RATE_LIMIT_PER_MIN = 120  # 常规操作接口单 IP 每分钟请求上限
+RATE_LIMIT_HEAVY_PER_MIN = 30  # 重负载/高风险接口单 IP 每分钟请求上限
+RATE_LIMIT_EXEMPT_PATHS = frozenset({"/health"})
+RATE_LIMIT_HEAVY_PATHS = frozenset({"/file", "/batch", "/elements"})
 MEMORY_LIMIT_MB = 300
 ACTIVATE_TIMEOUT_S = 2.0
 ACTIVATE_POLL_INTERVAL_S = 0.05
@@ -206,7 +210,77 @@ REQUIRED_PROFILE_REDLINES = (
     "zero_target_memory_rw",
     "zero_privilege_escalation",
 )
+RUNTIME_STATE_FILE = os.path.join(BASE_DIR, "runtime_state.json")
 START_MONOTONIC = time.monotonic()
+
+
+def _utc_now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _write_runtime_state_atomic(state_path: str, payload: dict) -> None:
+    parent = os.path.dirname(os.path.abspath(state_path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{state_path}.{os.getpid()}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, state_path)
+
+
+def init_runtime_state(state_path: str = RUNTIME_STATE_FILE) -> dict:
+    """启动时读取轻量状态文件判断上次是否异常退出，并写入本次运行态（严禁含任何敏感数据）。"""
+    unclean_restart = False
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                prev = json.load(f)
+            if not isinstance(prev, dict) or prev.get("clean_shutdown") is not True:
+                unclean_restart = True
+        except Exception:
+            unclean_restart = True
+
+    boot_id = uuid.uuid4().hex
+    started_at = _utc_now_iso()
+    state_payload = {
+        "boot_id": boot_id,
+        "started_at": started_at,
+        "pid": os.getpid(),
+        "clean_shutdown": False,
+        "ended_at": None,
+    }
+    try:
+        _write_runtime_state_atomic(state_path, state_payload)
+    except Exception:
+        pass
+    return {
+        "boot_id": boot_id,
+        "started_at": started_at,
+        "unclean_restart": unclean_restart,
+        "ephemeral_state_reset": True,
+        "state_path": state_path,
+    }
+
+
+def mark_clean_shutdown(state_path: str = RUNTIME_STATE_FILE, boot_id: str = None) -> None:
+    """正常退出时将 runtime_state.json 标记为 clean_shutdown=true。"""
+    try:
+        if not os.path.exists(state_path):
+            return
+        with open(state_path, "r", encoding="utf-8") as f:
+            cur = json.load(f)
+        if not isinstance(cur, dict):
+            return
+        if boot_id and cur.get("boot_id") != boot_id:
+            return
+        cur["clean_shutdown"] = True
+        cur["ended_at"] = _utc_now_iso()
+        _write_runtime_state_atomic(state_path, cur)
+    except Exception:
+        pass
+
+
+_RUNTIME_STATE = init_runtime_state()
+atexit.register(mark_clean_shutdown, RUNTIME_STATE_FILE, _RUNTIME_STATE["boot_id"])
 
 if sys.platform == "win32":
     _KEYEVENTF_KEYUP = 0x0002
@@ -535,12 +609,51 @@ ALLOWED_KEYS = {
     "pageup", "pagedown", "ctrl", "alt", "shift",
     "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
 }
-BLOCKED_COMBOS = {
-    frozenset(("alt", "f4")),
+HARD_BLOCKED_COMBOS = {
+    frozenset(("win", "r")),
+    frozenset(("win", "l")),
+    frozenset(("win", "x")),
+    frozenset(("ctrl", "alt", "delete")),
     frozenset(("ctrl", "esc")),
     frozenset(("ctrl", "shift", "esc")),
-    frozenset(("ctrl", "alt", "delete")),
 }
+CONTROLLED_CONFIRM_COMBOS = {
+    frozenset(("alt", "f4")),
+}
+BLOCKED_COMBOS = HARD_BLOCKED_COMBOS
+
+
+def _normalize_combo_token(k: str) -> str:
+    kl = k.lower()
+    if kl in ("win", "winleft", "winright", "lwin", "rwin"):
+        return "win"
+    if kl == "del":
+        return "delete"
+    return kl
+
+
+def _classify_and_validate_keys(keys):
+    """对 /key 与 /batch.key 执行统一三档分级校验：
+    返回 (tier, norm_keys, err_tuple)
+    tier: 'hard_blocked' | 'invalid' | 'controlled_confirm' | 'allowed'
+    """
+    if not isinstance(keys, list) or not (1 <= len(keys) <= 4) or not all(isinstance(k, str) for k in keys):
+        return "invalid", None, ("bad_params", "keys 必须是 1-4 个字符串的列表", 400)
+    if any(k == "" for k in keys):
+        return "invalid", None, ("bad_params", "按键不能为空字符串", 400)
+
+    combo_set = frozenset(_normalize_combo_token(k) for k in keys)
+    if any(combo <= combo_set for combo in HARD_BLOCKED_COMBOS):
+        return "hard_blocked", None, ("blocked_key_combo", "该高危组合键已被硬拦截，禁止执行", 403)
+
+    norm_keys = [k.lower() if len(k) > 1 else k for k in keys]
+    if any(k not in ALLOWED_KEYS and not (len(k) == 1 and 32 <= ord(k) <= 126) for k in norm_keys):
+        return "invalid", None, ("bad_params", "按键不在允许列表", 400)
+
+    if any(combo <= combo_set for combo in CONTROLLED_CONFIRM_COMBOS):
+        return "controlled_confirm", [k.lower() for k in norm_keys], None
+
+    return "allowed", norm_keys, None
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024  # 限制请求体上限防 base64 OOM
@@ -1130,6 +1243,7 @@ class UiaSnapshotStore:
         self._max_entries = int(max_entries)
         self._lock = threading.Lock()
         self._snaps = {}
+        self._scroll_epochs = {}  # hwnd -> int 滚动代数
 
     def _evict_locked(self, now_mono: float) -> None:
         expired = [sid for sid, ent in self._snaps.items() if now_mono >= ent["mono_exp"]]
@@ -1140,36 +1254,44 @@ class UiaSnapshotStore:
             for sid, _ in oldest[: len(self._snaps) - self._max_entries + 1]:
                 self._snaps.pop(sid, None)
 
+    def get_scroll_epoch(self, hwnd: int) -> int:
+        with self._lock:
+            return int(self._scroll_epochs.get(int(hwnd), 0))
+
     def create(self, hwnd: int, raw_elements: list, max_depth: int) -> tuple:
-        """从 worker 元素清单生成 snapshot_id，剔除内部键并注入三元组 element_ref。"""
+        """从 worker 元素清单生成 snapshot_id，剔除内部键并注入三元组 element_ref（含 scroll_epoch）。"""
         now_mono = time.monotonic()
         now_ms = int(time.time() * 1000)
         snap_id = f"u_{uuid.uuid4().hex[:16]}"
-        by_hash = {}
-        public_elements = []
-        for raw_el in raw_elements:
-            el = dict(raw_el)
-            rid_hash = el.pop("_runtime_id_hash", "") or ""
-            if rid_hash:
-                el["element_ref"] = {
-                    "hwnd": int(hwnd),
-                    "snapshot_id": snap_id,
-                    "runtime_id_hash": rid_hash,
-                }
-                by_hash[rid_hash] = {
-                    "role": el.get("role"),
-                    "rect_px": list(el.get("rect_px") or [0, 0, 0, 0]),
-                    "enabled": bool(el.get("enabled", True)),
-                }
-            else:
-                el["element_ref"] = None
-            public_elements.append(el)
-
+        h = int(hwnd)
         with self._lock:
+            cur_epoch = int(self._scroll_epochs.get(h, 0))
+            by_hash = {}
+            public_elements = []
+            for raw_el in raw_elements:
+                el = dict(raw_el)
+                rid_hash = el.pop("_runtime_id_hash", "") or ""
+                if rid_hash:
+                    el["element_ref"] = {
+                        "hwnd": h,
+                        "snapshot_id": snap_id,
+                        "runtime_id_hash": rid_hash,
+                        "scroll_epoch": cur_epoch,
+                    }
+                    by_hash[rid_hash] = {
+                        "role": el.get("role"),
+                        "rect_px": list(el.get("rect_px") or [0, 0, 0, 0]),
+                        "enabled": bool(el.get("enabled", True)),
+                    }
+                else:
+                    el["element_ref"] = None
+                public_elements.append(el)
+
             self._evict_locked(now_mono)
             self._snaps[snap_id] = {
                 "snapshot_id": snap_id,
-                "hwnd": int(hwnd),
+                "hwnd": h,
+                "scroll_epoch": cur_epoch,
                 "created_at_ms": now_ms,
                 "expires_at_ms": now_ms + self._ttl_ms,
                 "mono_created": now_mono,
@@ -1179,27 +1301,36 @@ class UiaSnapshotStore:
             }
         return snap_id, self._ttl_ms, public_elements
 
-    def validate_ref(self, hwnd: int, snapshot_id: str, runtime_id_hash: str) -> tuple:
-        """校验 (hwnd, snapshot_id, runtime_id_hash) 三元组与 TTL，失败返 stale_element_ref。"""
+    def validate_ref(self, hwnd: int, snapshot_id: str, runtime_id_hash: str, scroll_epoch=None) -> tuple:
+        """校验 (hwnd, snapshot_id, runtime_id_hash) 与 scroll_epoch / TTL，失败返 stale_element_ref。"""
         now_mono = time.monotonic()
+        h = int(hwnd)
         with self._lock:
             self._evict_locked(now_mono)
+            cur_epoch = int(self._scroll_epochs.get(h, 0))
+            if scroll_epoch is not None and int(scroll_epoch) != cur_epoch:
+                return None, ("stale_element_ref", "窗口已发生滚动（scroll_epoch 过期），请重新调用 GET /elements")
             ent = self._snaps.get(snapshot_id)
             if ent is None or now_mono >= ent["mono_exp"]:
                 return None, ("stale_element_ref", "snapshot_id 不存在或已过期，请重新调用 GET /elements")
-            if ent["hwnd"] != int(hwnd):
+            if ent["hwnd"] != h:
                 return None, ("stale_element_ref", "element_ref.hwnd 与快照绑定窗口不一致，请重新调用 GET /elements")
+            if int(ent.get("scroll_epoch", 0)) != cur_epoch:
+                return None, ("stale_element_ref", "窗口已发生滚动，旧快照已失效，请重新调用 GET /elements")
             meta = ent["elements"].get(runtime_id_hash)
             if meta is None:
                 return None, ("stale_element_ref", "element_ref.runtime_id_hash 未在快照中登记，请重新调用 GET /elements")
             return {"meta": dict(meta), "max_depth": max(8, ent["max_depth"])}, None
 
-    def invalidate_hwnd(self, hwnd: int) -> None:
+    def invalidate_hwnd(self, hwnd: int) -> int:
         h = int(hwnd)
         with self._lock:
+            new_epoch = int(self._scroll_epochs.get(h, 0)) + 1
+            self._scroll_epochs[h] = new_epoch
             gone = [sid for sid, ent in self._snaps.items() if ent["hwnd"] == h]
             for sid in gone:
                 self._snaps.pop(sid, None)
+            return new_epoch
 
     def size(self) -> int:
         return len(self._snaps)
@@ -1239,20 +1370,33 @@ def api_error(code: str, detail: str, status: int = 400, **extra):
     return jsonify(payload), status
 
 
+def _classify_rate_limit(path: str):
+    """分路由限流分层：/health 豁免；/file、/batch、/elements 走重负载桶；其余走常规桶。"""
+    if path in RATE_LIMIT_EXEMPT_PATHS:
+        return "exempt", None
+    if path in RATE_LIMIT_HEAVY_PATHS:
+        return "heavy", RATE_LIMIT_HEAVY_PER_MIN
+    return "standard", RATE_LIMIT_PER_MIN
+
+
 @app.before_request
 def guard():
-    """统一鉴权 + 限流，避免任何路由漏检。401 不泄露细节。"""
+    """统一鉴权 + 分路由限流，避免任何路由漏检。401 不泄露细节。"""
     provided = request.headers.get("X-Token", "")
     if len(TOKEN) < 32 or not hmac.compare_digest(provided, TOKEN):
         time.sleep(0.3)
         return api_error("unauthorized", "鉴权失败", 401)
+    bucket, limit = _classify_rate_limit(request.path)
+    if limit is None:
+        return None
     now = time.monotonic()
     with _rate_lock:
-        hits = _rate_hits[request.remote_addr]
-        while hits and now - hits[0] > 60:
+        hits = _rate_hits[(request.remote_addr, bucket)]
+        while hits and now - hits[0] > RATE_LIMIT_WINDOW_S:
             hits.popleft()
-        if len(hits) >= RATE_LIMIT_PER_MIN:
-            return api_error("rate_limited", "请求太频繁", 429)
+        if len(hits) >= limit:
+            retry_after_ms = max(1, int(math.ceil((RATE_LIMIT_WINDOW_S - (now - hits[0])) * 1000.0)))
+            return api_error("rate_limited", "请求太频繁", 429, retry_after_ms=retry_after_ms)
         hits.append(now)
     return None
 
@@ -2144,7 +2288,11 @@ def health():
         phase=PHASE,
         host=BOUND_HOST,
         port=BOUND_PORT,
+        boot_id=_RUNTIME_STATE["boot_id"],
+        started_at=_RUNTIME_STATE["started_at"],
         uptime_s=round(time.monotonic() - START_MONOTONIC, 2),
+        unclean_restart=_RUNTIME_STATE["unclean_restart"],
+        ephemeral_state_reset=_RUNTIME_STATE["ephemeral_state_reset"],
         dpi_aware=_query_dpi_awareness(),
         displays_count=displays_count,
         foreground_window=fg_info,
@@ -2355,6 +2503,7 @@ def elements():
             truncated=res["truncated"],
             snapshot_id=snap_id,
             snapshot_ttl_ms=snap_ttl_ms,
+            scroll_epoch=UIA_SNAPSHOT_STORE.get_scroll_epoch(win_info["handle"]),
         )
     err_code = res.get("error", "uia_worker_error")
     status_code = 503 if err_code in ("uia_worker_error", "uia_unavailable") else 200
@@ -2890,7 +3039,7 @@ def _is_anchor_verify_spec(spec) -> bool:
     """区分 P2d 局部锚点 verify 与旧版 P0b verify（确保 100% 向后兼容）。"""
     if not isinstance(spec, dict):
         return False
-    p2d_keys = {"anchor_region", "diff_region", "min_diff", "max_anchor_drift"}
+    p2d_keys = {"anchor_region", "diff_region", "min_diff", "max_anchor_drift", "anchor_threshold", "max_drift_threshold"}
     p0b_keys = {"diff", "region", "ignore_regions", "element_state", "window_title_contains", "wait_ms"}
     if set(spec.keys()) & p2d_keys:
         return True
@@ -2905,7 +3054,7 @@ def _validate_anchor_verify_spec(spec, default_diff_px, sw: int, sh: int, is_scr
         return None
     if not isinstance(spec, dict) or not spec:
         raise ValueError("verify 必须是非空对象")
-    allowed = {"anchor_region", "diff_region", "min_diff", "threshold", "max_anchor_drift"}
+    allowed = {"anchor_region", "diff_region", "min_diff", "threshold", "anchor_threshold", "max_anchor_drift", "max_drift_threshold"}
     extra = set(spec.keys()) - allowed
     if extra:
         raise ValueError(f"verify 含不支持的字段: {sorted(extra)}")
@@ -2930,18 +3079,20 @@ def _validate_anchor_verify_spec(spec, default_diff_px, sw: int, sh: int, is_scr
     if anchor_px is None and diff_px is None:
         raise ValueError("verify 至少需提供 anchor_region 或 diff_region")
 
+    single_anchor_mode = (anchor_px is not None and diff_px is None)
     if is_scroll:
-        thr = spec.get("threshold", spec.get("min_diff", DIFF_DEFAULT_THRESHOLD))
+        thr = spec.get("anchor_threshold", spec.get("threshold", spec.get("min_diff", DIFF_DEFAULT_THRESHOLD)))
         if not is_number(thr) or not (0.001 <= float(thr) <= 0.5):
-            raise ValueError("verify.threshold 必须在 0.001-0.5 之间")
-        max_drift = spec.get("max_anchor_drift", ANCHOR_DEFAULT_MAX_DRIFT)
-        if not is_number(max_drift) or not (0.0 <= float(max_drift) <= 0.5):
-            raise ValueError("verify.max_anchor_drift 必须在 0-0.5 之间")
+            raise ValueError("verify.anchor_threshold 必须在 0.001-0.5 之间")
+        default_drift = 0.85 if single_anchor_mode else ANCHOR_DEFAULT_MAX_DRIFT
+        max_drift = spec.get("max_drift_threshold", spec.get("max_anchor_drift", default_drift))
+        if not is_number(max_drift) or not (0.0 <= float(max_drift) <= 1.0):
+            raise ValueError("verify.max_drift_threshold 必须在 0-1 之间")
     else:
-        thr = spec.get("min_diff", spec.get("threshold", DIFF_DEFAULT_THRESHOLD))
+        thr = spec.get("anchor_threshold", spec.get("min_diff", spec.get("threshold", DIFF_DEFAULT_THRESHOLD)))
         if not is_number(thr) or not (0.0 <= float(thr) <= 1.0):
             raise ValueError("verify.min_diff 必须在 0-1 之间")
-        max_drift = spec.get("max_anchor_drift", ANCHOR_DEFAULT_MAX_DRIFT)
+        max_drift = spec.get("max_drift_threshold", spec.get("max_anchor_drift", ANCHOR_DEFAULT_MAX_DRIFT))
         if not is_number(max_drift) or not (0.0 <= float(max_drift) <= 1.0):
             raise ValueError("verify.max_anchor_drift 必须在 0-1 之间")
 
@@ -2950,6 +3101,7 @@ def _validate_anchor_verify_spec(spec, default_diff_px, sw: int, sh: int, is_scr
         "diff_px": diff_px,
         "min_diff": float(thr),
         "max_anchor_drift": float(max_drift),
+        "single_anchor_mode": single_anchor_mode,
     }
 
 
@@ -2998,10 +3150,43 @@ def _evaluate_anchor_after(plan: dict, before: dict, strict_ge: bool = True) -> 
     finally:
         _release_anchor_images(before)
 
+    if plan.get("single_anchor_mode") and anchor_drift is not None:
+        diff_ratio = anchor_drift
+        if anchor_matched is False:
+            return {
+                "ok": False,
+                "error": "anchor_drift",
+                "anchor_status": "drifted",
+                "message": f"滚动局部帧突变 {diff_ratio:.6f} 超过最大漂移阈值 {plan['max_anchor_drift']}，页面可能已跳转或切屏",
+                "diff_ratio": round(diff_ratio, 6),
+                "anchor_matched": False,
+                "anchor_drift": round(anchor_drift, 6),
+            }
+        passed_diff = (diff_ratio >= plan["min_diff"]) if strict_ge else (diff_ratio > plan["min_diff"])
+        if not passed_diff:
+            return {
+                "ok": False,
+                "error": "verify_failed",
+                "anchor_status": "unchanged",
+                "message": f"目标区域变化率 {diff_ratio:.6f} 未达阈值 {plan['min_diff']}（可能已触底或未滚动）",
+                "diff_ratio": round(diff_ratio, 6),
+                "anchor_matched": True,
+                "anchor_drift": round(anchor_drift, 6),
+            }
+        return {
+            "ok": True,
+            "verify_passed": True,
+            "anchor_status": "ok",
+            "diff_ratio": round(diff_ratio, 6),
+            "anchor_matched": True,
+            "anchor_drift": round(anchor_drift, 6),
+        }
+
     if anchor_matched is False:
         return {
             "ok": False,
             "error": "anchor_drift",
+            "anchor_status": "drifted",
             "message": f"静态锚点区漂移 {anchor_drift:.6f} 超过阈值 {plan['max_anchor_drift']}，页面可能已跳转或被遮挡",
             "diff_ratio": round(diff_ratio, 6),
             "anchor_matched": False,
@@ -3014,6 +3199,7 @@ def _evaluate_anchor_after(plan: dict, before: dict, strict_ge: bool = True) -> 
             return {
                 "ok": False,
                 "error": "verify_failed",
+                "anchor_status": "unchanged",
                 "message": f"目标区域变化率 {diff_ratio:.6f} 未达阈值 {plan['min_diff']}（可能已触底或未聚焦滚动容器）",
                 "diff_ratio": round(diff_ratio, 6),
                 "anchor_matched": anchor_matched,
@@ -3023,6 +3209,7 @@ def _evaluate_anchor_after(plan: dict, before: dict, strict_ge: bool = True) -> 
     return {
         "ok": True,
         "verify_passed": True,
+        "anchor_status": "ok",
         "diff_ratio": round(diff_ratio, 6),
         "anchor_matched": anchor_matched,
         "anchor_drift": round(anchor_drift, 6) if anchor_drift is not None else None,
@@ -3050,8 +3237,16 @@ def scroll():
     sw, sh = _get_screen_size()
     default_region = _default_region_for_point(pos[0], pos[1], sw, sh) if pos else _default_region_for_fg(sw, sh)
     raw_verify = d.get("verify")
+    if raw_verify is None and any(k in d for k in ("anchor_region", "anchor_threshold", "max_drift_threshold")):
+        raw_verify = {}
+        if "anchor_region" in d:
+            raw_verify["anchor_region"] = d["anchor_region"]
+        if "anchor_threshold" in d:
+            raw_verify["anchor_threshold"] = d["anchor_threshold"]
+        if "max_drift_threshold" in d:
+            raw_verify["max_drift_threshold"] = d["max_drift_threshold"]
 
-    # P2d：若传入局部锚点 verify（或仅 threshold），走复用锚点校验分支（不破坏旧接口）
+    # P2d/M2：若传入局部锚点 verify（或仅 threshold/anchor_region），走复用锚点校验分支（不破坏旧接口）
     if raw_verify is not None and _is_anchor_verify_spec(raw_verify):
         try:
             aplan = _validate_anchor_verify_spec(raw_verify, default_region, sw, sh, is_scroll=True)
@@ -3075,14 +3270,31 @@ def scroll():
                 _release_held_inputs()
                 return _p2b_error("scroll_failed", f"滚动执行失败: {e}", 500)
             time.sleep(0.25)
-        # 滚动后强制使当前窗口旧 UIA 快照失活，防虚拟列表复用旧 element_ref
+            after_fg = int(_user32.GetForegroundWindow() or 0) if sys.platform == "win32" else fg_hwnd
+        # 滚动后强制使当前窗口旧 UIA 快照失活并递增 scroll_epoch，防虚拟列表复用旧 element_ref
+        cur_epoch = 0
         if fg_hwnd:
-            UIA_SNAPSHOT_STORE.invalidate_hwnd(fg_hwnd)
+            cur_epoch = UIA_SNAPSHOT_STORE.invalidate_hwnd(fg_hwnd)
             _P2D_STATS["scroll_invalidations"] += 1
+        if sys.platform == "win32" and fg_hwnd and after_fg != fg_hwnd:
+            _release_anchor_images(before)
+            log(f"scroll {amount} foreground_lost before={fg_hwnd} after={after_fg}")
+            return _p2b_error(
+                "foreground_lost",
+                "滚动期间前台窗口发生变化，拒绝继续",
+                409,
+                anchor_status="foreground_lost",
+                scroll_epoch=cur_epoch,
+            )
         vres = _evaluate_anchor_after(aplan, before, strict_ge=True)
         if not vres["ok"]:
             status = 500 if vres["error"] == "capture_failed" else 422
-            extra = {"verify_passed": False, "diff_ratio": vres["diff_ratio"]}
+            extra = {
+                "verify_passed": False,
+                "diff_ratio": vres["diff_ratio"],
+                "anchor_status": vres.get("anchor_status", vres["error"]),
+                "scroll_epoch": cur_epoch,
+            }
             if vres.get("anchor_matched") is not None:
                 extra["anchor_matched"] = vres["anchor_matched"]
             if vres.get("anchor_drift") is not None:
@@ -3092,7 +3304,10 @@ def scroll():
         resp = {
             "ok": True,
             "verify_passed": True,
+            "anchor_status": vres.get("anchor_status", "ok"),
             "diff_ratio": vres["diff_ratio"],
+            "scroll_epoch": cur_epoch,
+            "refresh_elements_recommended": True,
         }
         if vres.get("anchor_matched") is not None:
             resp["anchor_matched"] = vres["anchor_matched"]
@@ -3101,6 +3316,8 @@ def scroll():
         log(f"scroll {amount} anchor_verify=ok diff={vres['diff_ratio']}")
         return jsonify(resp), 200
 
+    scroll_meta = {"scroll_epoch": None}
+
     def _do_scroll():
         if pos:
             pyautogui.moveTo(*pos)
@@ -3108,11 +3325,24 @@ def scroll():
         if sys.platform == "win32":
             fg_h = int(_user32.GetForegroundWindow() or 0)
             if fg_h:
-                UIA_SNAPSHOT_STORE.invalidate_hwnd(fg_h)
+                scroll_meta["scroll_epoch"] = UIA_SNAPSHOT_STORE.invalidate_hwnd(fg_h)
                 _P2D_STATS["scroll_invalidations"] += 1
         return None
 
-    return _run_action_with_verify(_do_scroll, raw_verify, default_region, f"scroll {amount}")
+    res = _run_action_with_verify(_do_scroll, raw_verify, default_region, f"scroll {amount}")
+    if scroll_meta["scroll_epoch"] is not None:
+        if isinstance(res, tuple):
+            resp_obj, st = res
+            payload = resp_obj.get_json()
+            if isinstance(payload, dict) and payload.get("ok"):
+                payload["scroll_epoch"] = scroll_meta["scroll_epoch"]
+                return jsonify(payload), st
+        else:
+            payload = res.get_json()
+            if isinstance(payload, dict) and payload.get("ok"):
+                payload["scroll_epoch"] = scroll_meta["scroll_epoch"]
+                return jsonify(payload), res.status_code
+    return res
 
 
 def send_unicode_text(text: str) -> None:
@@ -3178,33 +3408,67 @@ def typ():
 def key():
     d = get_json_dict()
     if d is None:
-        return jsonify(ok=False, error="JSON 必须是对象"), 400
+        return api_error("bad_params", "JSON 必须是对象", 400)
     if "keys" in d:
         keys = d["keys"]
     elif d.get("key"):
         keys = [d["key"]]
     else:
         keys = []
-    if not isinstance(keys, list) or not (1 <= len(keys) <= 4) \
-            or not all(isinstance(k, str) for k in keys):
-        return jsonify(ok=False, error="keys 必须是 1-4 个字符串的列表"), 400
-    keys = [k.lower() if len(k) > 1 else k for k in keys]
-    if any(k not in ALLOWED_KEYS and not (len(k) == 1 and 32 <= ord(k) <= 126)
-           for k in keys):
-        return jsonify(ok=False, error="按键不在允许列表"), 400
-    key_set = frozenset(keys)
-    if any(combo <= key_set for combo in BLOCKED_COMBOS):
-        return jsonify(ok=False, error="该组合键已被拦截（防误操作）"), 400
+    tier, norm_keys, err = _classify_and_validate_keys(keys)
+    if tier == "hard_blocked":
+        log("key blocked_key_combo")
+        return api_error(err[0], err[1], err[2])
+    if tier == "invalid":
+        return api_error(err[0], err[1], err[2])
+
     sw, sh = _get_screen_size()
     default_region = _default_region_for_fg(sw, sh)
-    shown = "+".join(k if len(k) > 1 else "*" for k in keys)
+    shown = "+".join(k if len(k) > 1 else "*" for k in norm_keys)
 
     def _do_key():
-        if len(keys) == 1:
-            pyautogui.press(keys[0])
+        if len(norm_keys) == 1:
+            pyautogui.press(norm_keys[0])
         else:
-            pyautogui.hotkey(*keys)
+            pyautogui.hotkey(*norm_keys)
         return None
+
+    if tier == "controlled_confirm":
+        ctok = d.get("confirm_token")
+        if ctok is not None:
+            if not isinstance(ctok, str) or not ctok.strip() or len(ctok) > 128:
+                return api_error("confirm_token_invalid", "confirm_token 非法", 403)
+            ok_tok, terr = CONFIRM_STORE.verify_and_consume_token(
+                ctok,
+                "key_alt_f4",
+                {"keys": norm_keys},
+                "foreground",
+            )
+            if not ok_tok:
+                log("key alt+f4 confirm_token_invalid")
+                return api_error("confirm_token_invalid", terr[1], 403)
+            return _run_action_with_verify(_do_key, d.get("verify"), default_region, f"key {shown}")
+
+        verify_spec = d.get("verify")
+
+        def _exec_controlled_key(_params):
+            res = _run_action_with_verify(_do_key, verify_spec, default_region, f"key {shown}")
+            if isinstance(res, tuple):
+                resp_obj, st = res
+                return resp_obj.get_json(), st
+            return res.get_json(), res.status_code
+
+        pend, perr = CONFIRM_STORE.create(
+            action="key_alt_f4",
+            canonical_params={"keys": norm_keys},
+            target="foreground",
+            summary=f"执行受控快捷键 {'+'.join(norm_keys)} 关闭当前窗口",
+            executor=_exec_controlled_key,
+        )
+        if perr:
+            return api_error(perr[0], perr[1], perr[2])
+        log("key alt+f4 confirm_required")
+        return _json_no_disposition(pend, 200)
 
     return _run_action_with_verify(_do_key, d.get("verify"), default_region, f"key {shown}")
 
@@ -3646,8 +3910,10 @@ def _parse_optional_req_id(d: dict):
 def _parse_element_ref(raw_ref):
     if not isinstance(raw_ref, dict):
         return None, "element_ref 必填且必须是对象"
-    if set(raw_ref.keys()) != {"hwnd", "snapshot_id", "runtime_id_hash"}:
-        return None, "element_ref 必须且只能包含 hwnd、snapshot_id、runtime_id_hash"
+    keys = set(raw_ref.keys())
+    required = {"hwnd", "snapshot_id", "runtime_id_hash"}
+    if not required.issubset(keys) or not keys.issubset(required | {"scroll_epoch"}):
+        return None, "element_ref 必须包含 hwnd、snapshot_id、runtime_id_hash（可选 scroll_epoch）"
     hwnd = raw_ref.get("hwnd")
     if not isinstance(hwnd, int) or isinstance(hwnd, bool) or hwnd <= 0:
         return None, "element_ref.hwnd 必须是正整数"
@@ -3657,6 +3923,10 @@ def _parse_element_ref(raw_ref):
     rid_hash = raw_ref.get("runtime_id_hash")
     if not isinstance(rid_hash, str) or not rid_hash.strip() or len(rid_hash) > 64:
         return None, "element_ref.runtime_id_hash 必须是非空字符串"
+    if "scroll_epoch" in raw_ref:
+        ep = raw_ref["scroll_epoch"]
+        if not isinstance(ep, int) or isinstance(ep, bool) or ep < 0:
+            return None, "element_ref.scroll_epoch 必须是非负整数"
     return (int(hwnd), snap_id.strip(), rid_hash.strip()), None
 
 
@@ -3837,7 +4107,9 @@ def uia_invoke():
         UIA_SNAPSHOT_STORE.invalidate_hwnd(hwnd)
         return _p2b_error("window_not_found", f"目标窗口不存在: {hwnd}", 404, req_id)
 
-    snap_entry, serr = UIA_SNAPSHOT_STORE.validate_ref(hwnd, snap_id, rid_hash)
+    snap_entry, serr = UIA_SNAPSHOT_STORE.validate_ref(
+        hwnd, snap_id, rid_hash, scroll_epoch=d["element_ref"].get("scroll_epoch")
+    )
     if serr:
         log(f"uia_invoke stale_element_ref hwnd={hwnd}")
         return _p2b_error(serr[0], serr[1], 409, req_id)
@@ -3979,7 +4251,9 @@ def uia_set_value():
         UIA_SNAPSHOT_STORE.invalidate_hwnd(hwnd)
         return _p2b_error("window_not_found", f"目标窗口不存在: {hwnd}", 404, req_id)
 
-    snap_entry, serr = UIA_SNAPSHOT_STORE.validate_ref(hwnd, snap_id, rid_hash)
+    snap_entry, serr = UIA_SNAPSHOT_STORE.validate_ref(
+        hwnd, snap_id, rid_hash, scroll_epoch=d["element_ref"].get("scroll_epoch")
+    )
     if serr:
         log(f"uia_set_value stale_element_ref hwnd={hwnd}")
         return _p2b_error(serr[0], serr[1], 409, req_id)
@@ -4193,7 +4467,13 @@ def _validate_batch_step(idx: int, step, sw: int, sh: int, default_step_timeout_
             if "x" in step and "y" in step:
                 pos = to_pixel(step["x"], step["y"])
             def_reg = _default_region_for_point(pos[0], pos[1], sw, sh) if pos else _default_region_for_fg(sw, sh)
-            vpair, _ = _parse_step_verify(step.get("verify"), def_reg)
+            raw_sv = step.get("verify")
+            if raw_sv is None and any(k in step for k in ("anchor_region", "anchor_threshold", "max_drift_threshold")):
+                raw_sv = {}
+                for k in ("anchor_region", "anchor_threshold", "max_drift_threshold"):
+                    if k in step:
+                        raw_sv[k] = step[k]
+            vpair, _ = _parse_step_verify(raw_sv, def_reg)
         except ValueError as e:
             return None, ("bad_params", f"步骤 {idx}: {e}", 400)
         plan.update({"amount": amount, "pos": pos, "verify_pair": vpair})
@@ -4221,19 +4501,18 @@ def _validate_batch_step(idx: int, step, sw: int, sh: int, default_step_timeout_
             keys = [step["key"]]
         else:
             keys = []
-        if not isinstance(keys, list) or not (1 <= len(keys) <= 4) or not all(isinstance(k, str) for k in keys):
-            return None, ("bad_params", f"步骤 {idx} keys 必须是 1-4 个字符串列表", 400)
-        keys = [k.lower() if len(k) > 1 else k for k in keys]
-        if any(k not in ALLOWED_KEYS and not (len(k) == 1 and 32 <= ord(k) <= 126) for k in keys):
-            return None, ("bad_params", f"步骤 {idx} 按键不在允许列表", 400)
-        key_set = frozenset(keys)
-        if any(combo <= key_set for combo in BLOCKED_COMBOS):
-            return None, ("batch_dangerous_action_forbidden", f"步骤 {idx} 含危险组合键，整批拒绝", 403)
+        tier, norm_keys, err = _classify_and_validate_keys(keys)
+        if tier == "hard_blocked":
+            return None, ("batch_dangerous_action_forbidden", f"步骤 {idx} 含高危组合键，整批拒绝", 403)
+        if tier == "controlled_confirm":
+            return None, ("batch_dangerous_action_forbidden", f"步骤 {idx} 含受控组合键（需两阶段确认），整批拒绝", 403)
+        if tier == "invalid":
+            return None, (err[0], f"步骤 {idx} {err[1]}", err[2])
         try:
             vpair, _ = _parse_step_verify(step.get("verify"), _default_region_for_fg(sw, sh))
         except ValueError as e:
             return None, ("bad_params", f"步骤 {idx}: {e}", 400)
-        plan.update({"keys": keys, "verify_pair": vpair})
+        plan.update({"keys": norm_keys, "verify_pair": vpair})
         return plan, None
 
     # action == "wait"（简化版，仅 4 种平铺条件；text_appears 明确报 not_supported）
@@ -4601,7 +4880,9 @@ def batch():
                 executed.append({"index": idx, "step": idx, "action": action, "ok": False, "error": "stale_element_ref", "elapsed_ms": round((time.monotonic() - t0) * 1000.0, 1)})
                 log(f"batch stale_element_ref after_scroll step={idx}")
                 return _finish({"ok": False, "error": "stale_element_ref", "detail": "滚动/重绘后禁止复用旧 element_ref，请重调 GET /elements", "completed": idx, "failed_at": idx, "steps": executed}, 409)
-            snap_entry, serr = UIA_SNAPSHOT_STORE.validate_ref(eh, snap_id, rid_hash)
+            snap_entry, serr = UIA_SNAPSHOT_STORE.validate_ref(
+                eh, snap_id, rid_hash, scroll_epoch=p["element_ref"].get("scroll_epoch")
+            )
             if serr:
                 executed.append({"index": idx, "step": idx, "action": action, "ok": False, "error": "stale_element_ref", "elapsed_ms": round((time.monotonic() - t0) * 1000.0, 1)})
                 log(f"batch stale_element_ref step={idx}")
