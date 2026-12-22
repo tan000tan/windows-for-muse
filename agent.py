@@ -82,7 +82,7 @@ from som_marks import (
     render_som_image,
 )
 
-VERSION = "2.12.0"
+VERSION = "2.13.0"
 PHASE = "P2f"
 BOUND_HOST = "127.0.0.1"
 BOUND_PORT = 8765
