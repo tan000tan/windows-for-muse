@@ -57,6 +57,17 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 - **未安装重依赖**：未安装 OCR 或 UI-TARS。`GET /shot?marks=1` 仅在 UIA 可用时绘制编号，空树一律报 `marks_unavailable`。
 - 截图、网格图、标注图、裁剪与验证帧仅在内存处理不落盘；`shot_id` 缓存仅存哈希与坐标元数据，不存图像帧；日志不记截图、输入文本、剪贴板、文件内容或 TOKEN。
 
+## Muse 桥接系列
+
+| 仓库 | 一句话 |
+|---|---|
+| [windows-for-muse](https://github.com/tan000tan/windows-for-muse) | 让 Muse 看图操控你的电脑 |
+| [wechat-for-muse](https://github.com/tan000tan/wechat-for-muse) | 让 Muse 住进微信 |
+| [amap-for-muse](https://github.com/tan000tan/amap-for-muse) | 让 Muse 会用高德地图 |
+| [qq-for-muse](https://github.com/tan000tan/qq-for-muse) | 让 Muse 住进 QQ |
+| [deepseek-for-muse](https://github.com/tan000tan/deepseek-for-muse) | 让 Muse 把长文本阅读与报告生成外包给 DeepSeek（非 agent） |
+| [gemini-for-muse](https://github.com/tan000tan/gemini-for-muse) | 让 Muse 调用 Gemini 分担审查、编码与日常任务 |
+
 ## License
 
 MIT
